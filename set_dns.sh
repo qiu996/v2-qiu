@@ -33,6 +33,16 @@ if [ "$(id -u)" -ne 0 ]; then
     SUDO="sudo"
 fi
 
+# 终端颜色（仅在 stdout 是 tty 时开启，重定向到文件时不输出转义码）
+if [ -t 1 ]; then
+    C_OK="\033[32m"     # 绿
+    C_FAIL="\033[31m"   # 红
+    C_SKIP="\033[33m"   # 黄
+    C_RESET="\033[0m"
+else
+    C_OK=""; C_FAIL=""; C_SKIP=""; C_RESET=""
+fi
+
 # 检测系统 DNS 管理方式
 detect_method() {
     if [ -L /etc/resolv.conf ] && readlink /etc/resolv.conf | grep -q 'systemd/resolved'; then
@@ -118,20 +128,20 @@ test_dns() {
             # 关键：2>&1 合并两路输出；grep -v '^;' 过滤掉所有 dig 注释/诊断行
             out=$(dig @"$dns" example.com +short +time=2 +tries=1 2>&1 | grep -v '^;' | grep -v '^$')
             if [ -n "$out" ]; then
-                ok=0; echo "  [OK]  $dns -> $out"
+                ok=0; printf "  ${C_OK}[OK]${C_RESET}  %s -> %s\n" "$dns" "$out"
             else
-                echo "  [FAIL] $dns 无有效应答（服务器不通/超时/NXDOMAIN）"
+                printf "  ${C_FAIL}[FAIL]${C_RESET} %s 无有效应答（服务器不通/超时/NXDOMAIN）\n" "$dns"
             fi
         elif command -v nslookup >/dev/null 2>&1; then
             # nslookup 同理，只取真正的 Address 行
             out=$(nslookup example.com "$dns" 2>&1 | grep -A1 'Name:' | grep 'Address:' | tail -1 | awk '{print $2}')
             if [ -n "$out" ]; then
-                ok=0; echo "  [OK]  $dns -> $out"
+                ok=0; printf "  ${C_OK}[OK]${C_RESET}  %s -> %s\n" "$dns" "$out"
             else
-                echo "  [FAIL] $dns 无有效应答"
+                printf "  ${C_FAIL}[FAIL]${C_RESET} %s 无有效应答\n" "$dns"
             fi
         else
-            echo "  [SKIP] 未安装 dig/nslookup，跳过校验"
+            printf "  ${C_SKIP}[SKIP]${C_RESET} 未安装 dig/nslookup，跳过校验\n"
             ok=0
         fi
     done
