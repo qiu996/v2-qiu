@@ -74,14 +74,23 @@ apply_dns() {
 
     case "$METHOD" in
         resolved)
-            # 先尝试 resolvectl 对默认路由设置，再回退改 conf
-            $SUDO resolvectl dns default-route "$primary" "$secondary" 2>/dev/null
-            if [ $? -ne 0 ]; then
-                $SUDO sed -i "s/^#\?DNS=.*/DNS=$primary $secondary/" /etc/systemd/resolved.conf
-                $SUDO grep -q '^DNS=' /etc/systemd/resolved.conf || \
-                    echo "DNS=$primary $secondary" | $SUDO tee -a /etc/systemd/resolved.conf >/dev/null
-                $SUDO systemctl restart systemd-resolved
+            # 自动探测默认路由对应的活动链路（覆盖 DHCP 下发的 per-link DNS）
+            LINK=$(ip route 2>/dev/null | awk '/^default/ {print $5; exit}')
+            if [ -z "$LINK" ]; then
+                LINK=$(resolvectl status 2>/dev/null | awk -F'[()]' '/^Link / {print $2; exit}')
             fi
+            if [ -n "$LINK" ]; then
+                # 核心：直接替换 per-link DNS（会覆盖掉 DHCP 下发的 10.33.255.x 等）
+                $SUDO resolvectl dns "$LINK" "$primary" "$secondary"
+                # 让 per-link 的搜索域不干扰全局解析
+                $SUDO resolvectl domain "$LINK" "~." 2>/dev/null
+            fi
+            # 全局 DNS 兜底（同时注释掉 FallbackDNS= 避免残留如 8.8.8.8）
+            $SUDO sed -i "s/^#\?DNS=.*/DNS=$primary $secondary/" /etc/systemd/resolved.conf
+            $SUDO sed -i "s/^FallbackDNS=.*/#FallbackDNS=/" /etc/systemd/resolved.conf
+            $SUDO grep -q '^DNS=' /etc/systemd/resolved.conf || \
+                echo "DNS=$primary $secondary" | $SUDO tee -a /etc/systemd/resolved.conf >/dev/null
+            $SUDO systemctl restart systemd-resolved
             ;;
         nm)
             CONN=$(nmcli -t -f NAME connection show --active | head -n1)
@@ -157,7 +166,15 @@ do_set() {
 
     echo ">>> 生效中的 DNS:"
     case "$METHOD" in
-        resolved) $SUDO resolvectl status 2>/dev/null | grep -A4 "DNS Servers" | head -5 ;;
+        resolved)
+            LINK=$(ip route 2>/dev/null | awk '/^default/ {print $5; exit}')
+            if [ -n "$LINK" ]; then
+                echo "链路 $LINK:"
+                $SUDO resolvectl dns "$LINK" 2>/dev/null | sed 's/^/  /'
+            fi
+            echo "全局:"
+            $SUDO resolvectl status 2>/dev/null | awk '/^Global/,/^Link /' | grep 'DNS Servers'
+            ;;
         nm)       nmcli dev show | grep 'IP4.DNS' ;;
         plain)    cat /etc/resolv.conf ;;
     esac
@@ -167,8 +184,13 @@ do_restore() {
     echo ">>> 恢复默认 DNS（取消手动覆盖）"
     case "$METHOD" in
         resolved)
-            $SUDO resolvectl dns default-route 2>/dev/null   # 清空
+            LINK=$(ip route 2>/dev/null | awk '/^default/ {print $5; exit}')
+            if [ -n "$LINK" ]; then
+                $SUDO resolvectl dns "$LINK" 2>/dev/null       # 清空 per-link
+                $SUDO resolvectl domain "$LINK" 2>/dev/null    # 清空 domain
+            fi
             $SUDO sed -i 's/^#\?DNS=.*/#DNS=/' /etc/systemd/resolved.conf
+            $SUDO sed -i 's/^#FallbackDNS=.*/FallbackDNS=/' /etc/systemd/resolved.conf
             $SUDO systemctl restart systemd-resolved
             ;;
         nm)
@@ -188,7 +210,15 @@ do_restore() {
 do_test_current() {
     echo ">>> 当前系统 DNS:"
     case "$METHOD" in
-        resolved) resolvectl status 2>/dev/null | grep -A4 "DNS Servers" | head -5 ;;
+        resolved)
+            LINK=$(ip route 2>/dev/null | awk '/^default/ {print $5; exit}')
+            if [ -n "$LINK" ]; then
+                echo "链路 $LINK:"
+                resolvectl dns "$LINK" 2>/dev/null | sed 's/^/  /'
+            fi
+            echo "全局:"
+            resolvectl status 2>/dev/null | awk '/^Global/,/^Link /' | grep 'DNS Servers'
+            ;;
         nm)       nmcli dev show | grep 'IP4.DNS' ;;
         plain)    cat /etc/resolv.conf ;;
     esac
