@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PortLite 一键部署脚本 - 内含 app.py 和 web 三件套
+# PortLite 勇哥版一键部署脚本 - 内含 app.py 和 web 三件套
 # 用法：bash install.sh [PORT]   默认端口 8080
 set -e
 
