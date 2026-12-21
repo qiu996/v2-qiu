@@ -700,9 +700,9 @@ CERT_LOCK="/tmp/v2ray_cert_renewing"
         ~/.acme.sh/acme.sh  --upgrade  --auto-upgrade
         ~/.acme.sh/acme.sh --set-default-ca --server letsencrypt
         if [[ "$BT" = "false" ]]; then
-            ~/.acme.sh/acme.sh   --issue -d $DOMAIN --keylength ec-256 --pre-hook "touch $CERT_LOCK; systemctl stop nginx" --post-hook "systemctl restart nginx; rm -f $CERT_LOCK"  --standalone --listen-v6
+            ~/.acme.sh/acme.sh   --issue -d $DOMAIN --keylength ec-384 --pre-hook "touch $CERT_LOCK; systemctl stop nginx" --post-hook "systemctl restart nginx; rm -f $CERT_LOCK"  --standalone --listen-v6
         else
-            ~/.acme.sh/acme.sh   --issue -d $DOMAIN --keylength ec-256 --pre-hook "touch $CERT_LOCK; nginx -s stop || { echo -n ''; }" --post-hook "nginx -c /www/server/nginx/conf/nginx.conf || { echo -n ''; }; rm -f $CERT_LOCK"  --standalone --listen-v6
+            ~/.acme.sh/acme.sh   --issue -d $DOMAIN --keylength ec-384 --pre-hook "touch $CERT_LOCK; nginx -s stop || { echo -n ''; }" --post-hook "nginx -c /www/server/nginx/conf/nginx.conf || { echo -n ''; }; rm -f $CERT_LOCK"  --standalone --listen-v6
         fi
         [[ -f ~/.acme.sh/${DOMAIN}_ecc/ca.cer ]] || {
             colorEcho $RED " 获取证书失败，请复制上面的红色文字到 https://hijk.art 反馈"
